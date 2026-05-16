@@ -1,0 +1,60 @@
+version: "3.9"
+
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: alumni_mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: alumni_tracer_refactor
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-proot"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  server:
+    image: node:20-alpine
+    container_name: alumni_server
+    working_dir: /app/server
+    depends_on:
+      mysql:
+        condition: service_healthy
+    volumes:
+      - ./:/app
+      - server_node_modules:/app/server/node_modules
+    environment:
+      PORT: 5000
+      DATABASE_URL: mysql://root:root@mysql:3306/alumni_tracer_refactor
+      JWT_SECRET: replace-with-a-secure-random-string
+      EMAIL_USER: your-gmail@gmail.com
+      EMAIL_PASS: your-gmail-app-password
+      BOOTSTRAP_SUPERADMIN_USERNAME: ${BOOTSTRAP_SUPERADMIN_USERNAME:-}
+      BOOTSTRAP_SUPERADMIN_PASSWORD: ${BOOTSTRAP_SUPERADMIN_PASSWORD:-}
+      BOOTSTRAP_SUPERADMIN_EMAIL: ${BOOTSTRAP_SUPERADMIN_EMAIL:-}
+    command: sh -c "npm install && npx prisma generate --schema prisma/schema.prisma && npx prisma migrate deploy --schema prisma/schema.prisma && if [ -n \"$BOOTSTRAP_SUPERADMIN_USERNAME\" ] && [ -n \"$BOOTSTRAP_SUPERADMIN_PASSWORD\" ]; then node scripts/bootstrap_superadmin.js; else echo 'Skipping superadmin bootstrap (missing BOOTSTRAP_SUPERADMIN_USERNAME/BOOTSTRAP_SUPERADMIN_PASSWORD).'; fi && npm run dev"
+    ports:
+      - "5000:5000"
+
+  client:
+    image: node:20-alpine
+    container_name: alumni_client
+    working_dir: /app/client
+    depends_on:
+      - server
+    volumes:
+      - ./:/app
+      - client_node_modules:/app/client/node_modules
+    command: sh -c "npm install && npm run dev -- --host 0.0.0.0 --port 5173"
+    ports:
+      - "5173:5173"
+
+volumes:
+  mysql_data:
+  server_node_modules:
+  client_node_modules:

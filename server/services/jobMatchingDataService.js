@@ -225,14 +225,27 @@ const getLatestCandidateSubmission = async (studentId) => {
     where: {
       alumni_profile_id: alumniProfile.id,
       status: 'COMPLETED',
-      submission_competencies: {
-        some: {
-          selected: true,
-          competency: {
-            is_active: true
+      OR: [
+        {
+          submission_competencies: {
+            some: {
+              selected: true,
+              competency: {
+                is_active: true
+              }
+            }
+          }
+        },
+        {
+          academic_snapshot: {
+            is: {
+              skill_values: {
+                some: {}
+              }
+            }
           }
         }
-      }
+      ]
     },
     orderBy: [
       { submitted_at: 'desc' },
@@ -240,7 +253,11 @@ const getLatestCandidateSubmission = async (studentId) => {
     ],
     include: {
       template: true,
-      academic_snapshot: true,
+      academic_snapshot: {
+        include: {
+          skill_values: true
+        }
+      },
       submission_competencies: {
         where: {
           selected: true,
@@ -255,13 +272,29 @@ const getLatestCandidateSubmission = async (studentId) => {
     }
   });
 
+  const latestAcademicSnapshot = submission?.academic_snapshot
+    ? null
+    : await refactorPrisma.academicSnapshot.findFirst({
+        where: {
+          alumni_profile_id: alumniProfile.id
+        },
+        orderBy: [
+          { year_graduated: 'desc' },
+          { updated_at: 'desc' }
+        ],
+        include: {
+          skill_values: true
+        }
+      });
+
   return {
     alumniProfile,
-    submission
+    submission,
+    latestAcademicSnapshot
   };
 };
 
-const buildCandidateProfileFromSubmission = (submission) => {
+const buildCandidateProfileFromSubmission = (submission, fallbackAcademicSnapshot = null) => {
   const competencyEntries = (submission?.submission_competencies || [])
     .filter((entry) => entry.competency && entry.selected !== false)
     .map((entry) => ({
@@ -288,10 +321,14 @@ const buildCandidateProfileFromSubmission = (submission) => {
     });
 
   return {
-    candidateSkills: normalizeCandidateSkills(competencyEntries.map((entry) => entry.name)),
+    candidateSkills: normalizeCandidateSkills([
+      ...competencyEntries.map((entry) => entry.name),
+      ...((submission?.academic_snapshot?.skill_values || fallbackAcademicSnapshot?.skill_values || [])
+        .map((entry) => entry.skill_name))
+    ]),
     competencies: competencyEntries,
     submissionId: submission?.id || null,
-    academicSnapshotId: submission?.academic_snapshot_id || null,
+    academicSnapshotId: submission?.academic_snapshot_id || fallbackAcademicSnapshot?.id || null,
     branchPath: submission?.branch_path || null,
     templateKey: submission?.template?.template_key || null
   };
@@ -379,10 +416,12 @@ const persistJobMatchingPrediction = async ({
 };
 
 const generateJobMatchingPrediction = async ({ studentId, topN, candidateSkills }) => {
-  const { alumniProfile, submission } = await getLatestCandidateSubmission(studentId);
+  const { alumniProfile, submission, latestAcademicSnapshot } = await getLatestCandidateSubmission(studentId);
 
   const manualSkills = normalizeCandidateSkills(candidateSkills);
-  const candidateProfile = submission ? buildCandidateProfileFromSubmission(submission) : null;
+  const candidateProfile = submission || latestAcademicSnapshot
+    ? buildCandidateProfileFromSubmission(submission, latestAcademicSnapshot)
+    : null;
   const resolvedSkills = manualSkills.length > 0 ? manualSkills : candidateProfile?.candidateSkills || [];
 
   if (resolvedSkills.length === 0) {

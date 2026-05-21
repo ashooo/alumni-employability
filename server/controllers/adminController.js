@@ -700,27 +700,32 @@ const buildAlumniWhere = (query = {}) => {
     }
   }
 
-  const programValue = normalizeString(query.program);
-  if (programValue && programValue !== 'all') {
-    if (/^\d+$/.test(programValue)) {
-      clauses.push({
-        current_program_id: Number.parseInt(programValue, 10)
-      });
-    } else {
-      clauses.push({
-        OR: [
-          {
-            current_program: {
-              name: programValue
-            }
-          },
-          {
-            current_program: {
-              code: programValue
-            }
+  const programValues = String(query.program || '')
+    .split(',')
+    .map((entry) => normalizeString(entry))
+    .filter((entry) => entry && entry !== 'all');
+  if (programValues.length > 0) {
+    const programOrClauses = [];
+    for (const programValue of programValues) {
+      if (/^\d+$/.test(programValue)) {
+        programOrClauses.push({
+          current_program_id: Number.parseInt(programValue, 10)
+        });
+      } else {
+        programOrClauses.push({
+          current_program: {
+            name: programValue
           }
-        ]
-      });
+        });
+        programOrClauses.push({
+          current_program: {
+            code: programValue
+          }
+        });
+      }
+    }
+    if (programOrClauses.length > 0) {
+      clauses.push({ OR: programOrClauses });
     }
   }
 

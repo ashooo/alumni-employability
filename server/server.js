@@ -13,6 +13,7 @@ const notificationRoutes = require('./routes/notificationRoutes');
 const superAdminRoutes = require('./routes/superAdminRoutes');
 const predictionRoutes = require('./routes/predictionRoutes');
 const { initializeArimaOnStartup } = require('./controllers/predictionController');
+const { startEmployabilityRetrainScheduler } = require('./services/employabilityRetrainService');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -75,4 +76,5 @@ app.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);
   console.log(`Allowed CORS origins: ${allowedOrigins.join(', ')}`);
   initializeArimaOnStartup();
+  startEmployabilityRetrainScheduler();
 });

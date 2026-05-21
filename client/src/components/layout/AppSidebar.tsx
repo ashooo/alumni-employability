@@ -71,7 +71,7 @@ export function AppSidebar() {
         </NavLink>
       </SidebarHeader>
 
-      <SidebarContent>
+      <SidebarContent className={user?.role === 'superadmin' ? 'superadmin-sidebar-scroll' : undefined}>
         <SidebarGroup>
           <SidebarGroupLabel>{collapsed ? '' : roleLabel}</SidebarGroupLabel>
           <SidebarGroupContent>

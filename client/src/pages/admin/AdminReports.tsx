@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import ExcelJS from 'exceljs';
 import { saveAs } from 'file-saver';
+import { resolveLogoUrl } from '@/lib/systemBranding';
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
 
@@ -42,6 +43,7 @@ const LOGO_SEAL_PATH = '/seal_logo.png';
 const LOGO_PASIG_PATH = '/pasig_logo.png';
 const LOGO_PLP_PATH = '/plp_logo.png';
 const DEFAULT_REPORT_LOGOS = [LOGO_SEAL_PATH, LOGO_PASIG_PATH, LOGO_PLP_PATH] as const;
+const DEFAULT_REPORT_LOGOS_RESOLVED = DEFAULT_REPORT_LOGOS.map((logo) => resolveLogoUrl(logo));
 
 async function fetchImage(path: string): Promise<ArrayBuffer> {
   const res = await fetch(path);
@@ -89,13 +91,34 @@ const RH = {
 
 // ── Modal ─────────────────────────────────────────────────────────────────────
 function HeaderModal({
-  header, onChange, onClose, onReset,
+  header, onChange, onClose, onReset, reportLogos, onReportLogosChange,
 }: {
   header: typeof defaultHeader;
   onChange: (h: typeof defaultHeader) => void;
   onClose: () => void;
   onReset: () => void;
+  reportLogos: string[];
+  onReportLogosChange: (logos: string[]) => void;
 }) {
+  const handleLogoUrlChange = (idx: number, value: string) => {
+    const next = [...reportLogos];
+    next[idx] = value;
+    onReportLogosChange(next);
+  };
+
+  const handleLogoFileChange = (idx: number, file?: File | null) => {
+    if (!file || !file.type.startsWith('image/')) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const next = [...reportLogos];
+      next[idx] = String(reader.result || '');
+      onReportLogosChange(next);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const resetLogos = () => onReportLogosChange([...DEFAULT_REPORT_LOGOS_RESOLVED]);
+
   const field = (id: keyof typeof defaultHeader, label: string, ph: string, type = 'text') => (
     <div className="space-y-1">
       <Label htmlFor={id}>{label}</Label>
@@ -110,7 +133,7 @@ function HeaderModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-      <div className="bg-background rounded-xl shadow-xl w-full max-w-lg p-6 space-y-4">
+      <div className="bg-background rounded-xl shadow-xl w-full max-w-lg max-h-[85vh] overflow-y-auto p-6 space-y-4">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold">Customize Export Header</h2>
           <button onClick={onClose} className="text-muted-foreground hover:text-foreground">
@@ -128,6 +151,41 @@ function HeaderModal({
             onChange={e => onChange({ ...header, showHeader: e.target.checked })}
             className="h-4 w-4 cursor-pointer" />
           <Label htmlFor="showHeader" className="cursor-pointer">Show header in export</Label>
+        </div>
+
+        <div className="space-y-2 border-t pt-3">
+          <Label>Header Logos (Left, Center, Right)</Label>
+          {[0, 1, 2].map((idx) => (
+            <div key={idx} className="grid grid-cols-1 md:grid-cols-[80px_1fr_auto] gap-2 items-center">
+              <div className="h-14 w-20 rounded-md border bg-muted/20 overflow-hidden flex items-center justify-center">
+                <img
+                  src={reportLogos[idx] || DEFAULT_REPORT_LOGOS_RESOLVED[idx]}
+                  alt={`Logo ${idx + 1}`}
+                  className="h-full w-full object-contain"
+                  onError={(e) => { (e.currentTarget as HTMLImageElement).src = DEFAULT_REPORT_LOGOS_RESOLVED[idx]; }}
+                />
+              </div>
+              <Input
+                value={reportLogos[idx] || ''}
+                onChange={(e) => handleLogoUrlChange(idx, e.target.value)}
+                placeholder={`Logo ${idx + 1} URL or upload file`}
+              />
+              <label className="inline-flex items-center gap-1 rounded-md border px-3 py-2 text-xs hover:bg-muted/40 cursor-pointer">
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => handleLogoFileChange(idx, e.target.files?.[0])}
+                />
+                Upload
+              </label>
+            </div>
+          ))}
+          <div className="flex justify-end">
+            <Button variant="ghost" size="sm" onClick={resetLogos} className="text-xs text-muted-foreground">
+              Reset logos
+            </Button>
+          </div>
         </div>
 
         {/* Live preview */}
@@ -181,13 +239,13 @@ export default function AdminReports() {
         const data = await res.json();
         const value = typeof data?.value === 'string' ? JSON.parse(data.value) : data?.value;
         const logos = [
-          String(value?.reportLogo1 || DEFAULT_REPORT_LOGOS[0]),
-          String(value?.reportLogo2 || DEFAULT_REPORT_LOGOS[1]),
-          String(value?.reportLogo3 || DEFAULT_REPORT_LOGOS[2]),
+          resolveLogoUrl(String(value?.reportLogo1 || DEFAULT_REPORT_LOGOS[0])),
+          resolveLogoUrl(String(value?.reportLogo2 || DEFAULT_REPORT_LOGOS[1])),
+          resolveLogoUrl(String(value?.reportLogo3 || DEFAULT_REPORT_LOGOS[2])),
         ];
         setReportLogos(logos);
       } catch {
-        setReportLogos([...DEFAULT_REPORT_LOGOS]);
+        setReportLogos([...DEFAULT_REPORT_LOGOS_RESOLVED]);
       }
     };
     loadLogos();
@@ -262,9 +320,9 @@ export default function AdminReports() {
             <div class="report-header">
               <div class="head-grid">
                 <div class="logos">
-                  <img src="${reportLogos[0] || DEFAULT_REPORT_LOGOS[0]}" onerror="this.onerror=null;this.src='${DEFAULT_REPORT_LOGOS[0]}'" alt="seal" />
-                  <img src="${reportLogos[1] || DEFAULT_REPORT_LOGOS[1]}" onerror="this.onerror=null;this.src='${DEFAULT_REPORT_LOGOS[1]}'" alt="pasig" />
-                  <img src="${reportLogos[2] || DEFAULT_REPORT_LOGOS[2]}" onerror="this.onerror=null;this.src='${DEFAULT_REPORT_LOGOS[2]}'" alt="plp" />
+                  <img src="${reportLogos[0] || DEFAULT_REPORT_LOGOS_RESOLVED[0]}" onerror="this.onerror=null;this.src='${DEFAULT_REPORT_LOGOS_RESOLVED[0]}'" alt="seal" />
+                  <img src="${reportLogos[1] || DEFAULT_REPORT_LOGOS_RESOLVED[1]}" onerror="this.onerror=null;this.src='${DEFAULT_REPORT_LOGOS_RESOLVED[1]}'" alt="pasig" />
+                  <img src="${reportLogos[2] || DEFAULT_REPORT_LOGOS_RESOLVED[2]}" onerror="this.onerror=null;this.src='${DEFAULT_REPORT_LOGOS_RESOLVED[2]}'" alt="plp" />
                 </div>
                 <div class="head-text">
                   <div class="univ">${esc(univName)}</div>
@@ -461,9 +519,9 @@ export default function AdminReports() {
           // ── Logos ────────────────────────────────────────────────────────────
           try {
             const [sealBuf, pasigBuf, plpBuf] = await Promise.all([
-              fetchImageWithFallback(reportLogos[0] || DEFAULT_REPORT_LOGOS[0], DEFAULT_REPORT_LOGOS[0]),
-              fetchImageWithFallback(reportLogos[1] || DEFAULT_REPORT_LOGOS[1], DEFAULT_REPORT_LOGOS[1]),
-              fetchImageWithFallback(reportLogos[2] || DEFAULT_REPORT_LOGOS[2], DEFAULT_REPORT_LOGOS[2]),
+              fetchImageWithFallback(reportLogos[0] || DEFAULT_REPORT_LOGOS_RESOLVED[0], DEFAULT_REPORT_LOGOS_RESOLVED[0]),
+              fetchImageWithFallback(reportLogos[1] || DEFAULT_REPORT_LOGOS_RESOLVED[1], DEFAULT_REPORT_LOGOS_RESOLVED[1]),
+              fetchImageWithFallback(reportLogos[2] || DEFAULT_REPORT_LOGOS_RESOLVED[2], DEFAULT_REPORT_LOGOS_RESOLVED[2]),
             ]);
             const toEmu = (px: number) => Math.round(px * 9525);
 
@@ -611,6 +669,8 @@ export default function AdminReports() {
           onChange={setHeader}
           onClose={() => setModalOpen(false)}
           onReset={() => setHeader(defaultHeader)}
+          reportLogos={reportLogos}
+          onReportLogosChange={setReportLogos}
         />
       )}
 

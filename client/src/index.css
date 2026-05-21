@@ -298,3 +298,18 @@
     transform: scale(1);
   }
 }
+
+/* Scrollytelling Custom Utilities */
+.image-render-pixel {
+  image-rendering: pixelated;
+  image-rendering: -moz-crisp-edges;
+  image-rendering: crisp-edges;
+}
+
+.text-stroke-sm {
+  -webkit-text-stroke: 1px rgba(var(--primary), 0.2);
+}
+
+.text-stroke-lg {
+  -webkit-text-stroke: 2px hsl(var(--primary));
+}

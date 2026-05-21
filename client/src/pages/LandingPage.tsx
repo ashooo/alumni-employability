@@ -6,6 +6,7 @@ import { motion } from 'framer-motion';
 import { useEffect, useState } from 'react';
 import { useTheme } from 'next-themes';
 import { DEFAULT_LOGO_URL, fetchSystemLogoUrl } from '@/lib/systemBranding';
+import AlumniJourneyScroll from '@/components/AlumniJourneyScroll';
 
 export default function LandingPage() {
   const navigate = useNavigate();
@@ -117,6 +118,9 @@ export default function LandingPage() {
           </motion.div>
         </div>
       </header>
+
+      {/* Alumni interactive scrollytelling path */}
+      <AlumniJourneyScroll />
 
       {/* How it works */}
       <section className="py-24 bg-background">

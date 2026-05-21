@@ -14,6 +14,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+const SURVEY_DRAFT_STORAGE_PREFIX = 'alumni_survey_draft_v1';
 
 interface Question {
   id: number;
@@ -43,6 +44,18 @@ interface SurveyDefinitionResponse {
   branching?: {
     decision_question_key?: string;
   };
+}
+
+interface SurveyDraftPayload {
+  wizardStep: number;
+  surveyStage: SurveyStage;
+  answers: Record<string, string | string[] | number>;
+  academicData: ReturnType<typeof createInitialAcademicData>;
+  selectedCompetencies: Record<CompetencyKind, number[]>;
+  skillRatings: Record<number, number>;
+  programSkillRatings: Record<string, number>;
+  programAdditionalAnswers: Record<string, string | string[]>;
+  experienceAnswers: ReturnType<typeof createInitialExperienceAnswers>;
 }
 
 interface PreviousSubmission {
@@ -585,10 +598,41 @@ export default function AlumniSurvey() {
   const [academicProfileLoaded, setAcademicProfileLoaded] = useState(false);
   const [experienceAnswers, setExperienceAnswers] = useState(createInitialExperienceAnswers);
   const completionPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const draftRestoredRef = useRef(false);
   const completionNotifiedRef = useRef<{ employability: boolean; jobMatching: boolean }>({
     employability: false,
     jobMatching: false
   });
+
+  const getDraftStorageKey = () => {
+    if (!user?.username) return null;
+    return `${SURVEY_DRAFT_STORAGE_PREFIX}:${user.username}`;
+  };
+
+  const clearSurveyDraft = () => {
+    const key = getDraftStorageKey();
+    if (!key) return;
+    localStorage.removeItem(key);
+  };
+
+  const saveSurveyDraft = (payload: SurveyDraftPayload) => {
+    const key = getDraftStorageKey();
+    if (!key) return;
+    localStorage.setItem(key, JSON.stringify(payload));
+  };
+
+  const loadSurveyDraft = (): SurveyDraftPayload | null => {
+    const key = getDraftStorageKey();
+    if (!key) return null;
+    const raw = localStorage.getItem(key);
+    if (!raw) return null;
+    try {
+      return JSON.parse(raw) as SurveyDraftPayload;
+    } catch {
+      localStorage.removeItem(key);
+      return null;
+    }
+  };
 
   useEffect(() => {
     if (locationState?.retake) {
@@ -800,7 +844,13 @@ export default function AlumniSurvey() {
           ? await competenciesResponse.json()
           : [];
         if (competenciesData.length > 0) {
-          setAvailableCompetencies(competenciesData);
+          const filteredCompetencies = competenciesData.filter((competency) => {
+            if (competency.kind !== 'INTEREST') {
+              return true;
+            }
+            return competency.name.trim().toLowerCase() !== 'high point';
+          });
+          setAvailableCompetencies(filteredCompetencies);
         }
 
         const degreesData: Degree[] = degreesResponse.ok ? await degreesResponse.json() : [];
@@ -891,6 +941,7 @@ export default function AlumniSurvey() {
 
             if (retakeMode) {
               // Retake always restarts at employment gateway so alumni can switch path.
+              clearSurveyDraft();
               setWizardStep(1);
               setPredictionResult(null);
               setSelectedCompetencies(createInitialSelectionState());
@@ -929,6 +980,86 @@ export default function AlumniSurvey() {
 
     loadPage();
   }, [retakeMode, toast, updateUser, user?.username]);
+
+  useEffect(() => {
+    if (loading || draftRestoredRef.current) {
+      return;
+    }
+
+    const draft = loadSurveyDraft();
+    if (!draft) {
+      draftRestoredRef.current = true;
+      return;
+    }
+
+    setWizardStep(typeof draft.wizardStep === 'number' && draft.wizardStep > 0 ? draft.wizardStep : 1);
+    if (draft.surveyStage === 'initial' || draft.surveyStage === 'wizard' || draft.surveyStage === 'employedSurvey') {
+      setSurveyStage(draft.surveyStage);
+    }
+    if (draft.answers && typeof draft.answers === 'object') {
+      setAnswers(draft.answers);
+    }
+    if (draft.academicData && typeof draft.academicData === 'object') {
+      setAcademicData((prev) => ({ ...prev, ...draft.academicData }));
+    }
+    if (draft.selectedCompetencies && typeof draft.selectedCompetencies === 'object') {
+      setSelectedCompetencies((prev) => ({ ...prev, ...draft.selectedCompetencies }));
+    }
+    if (draft.skillRatings && typeof draft.skillRatings === 'object') {
+      setSkillRatings(draft.skillRatings);
+    }
+    if (draft.programSkillRatings && typeof draft.programSkillRatings === 'object') {
+      setProgramSkillRatings(draft.programSkillRatings);
+    }
+    if (draft.programAdditionalAnswers && typeof draft.programAdditionalAnswers === 'object') {
+      setProgramAdditionalAnswers(draft.programAdditionalAnswers);
+    }
+    if (draft.experienceAnswers && typeof draft.experienceAnswers === 'object') {
+      setExperienceAnswers((prev) => ({ ...prev, ...draft.experienceAnswers }));
+    }
+
+    draftRestoredRef.current = true;
+    toast({
+      title: 'Progress restored',
+      description: 'Your unfinished tracer survey was restored.'
+    });
+  }, [loading, toast]);
+
+  useEffect(() => {
+    if (loading || !draftRestoredRef.current) {
+      return;
+    }
+
+    const canDraft =
+      surveyStage === 'initial' || surveyStage === 'wizard' || surveyStage === 'employedSurvey';
+    if (!canDraft) {
+      clearSurveyDraft();
+      return;
+    }
+
+    saveSurveyDraft({
+      wizardStep,
+      surveyStage,
+      answers,
+      academicData,
+      selectedCompetencies,
+      skillRatings,
+      programSkillRatings,
+      programAdditionalAnswers,
+      experienceAnswers
+    });
+  }, [
+    loading,
+    wizardStep,
+    surveyStage,
+    answers,
+    academicData,
+    selectedCompetencies,
+    skillRatings,
+    programSkillRatings,
+    programAdditionalAnswers,
+    experienceAnswers
+  ]);
 
   const setAnswer = (questionId: string, value: string | string[] | number) => {
     setAnswers((prev) => ({ ...prev, [questionId]: value }));

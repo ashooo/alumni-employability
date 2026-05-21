@@ -69,6 +69,10 @@ interface AlumniRecord {
   id: number;
   student_id: string;
   name: string;
+  first_name?: string;
+  middle_name?: string;
+  last_name?: string;
+  suffix?: string;
   program: string;
   program_id: number;
   college: string;
@@ -232,6 +236,7 @@ export default function AdminUsers() {
   const [sortKey, setSortKey] = useState<'name' | 'status' | null>(null);
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
   const [statusQuickFilter, setStatusQuickFilter] = useState<'all' | 'active' | 'inactive'>('active');
+  const [nameFormat, setNameFormat] = useState<'first_middle_last_suffix' | 'last_suffix_first_middle'>('first_middle_last_suffix');
   const [currentPage, setCurrentPage] = useState(1);
   const pageSize = 20;
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
@@ -243,6 +248,25 @@ export default function AdminUsers() {
 
   const capitalizeStatus = (status: string): string =>
     STATUS_LABEL_MAP[status] ?? status;
+
+  const formatAlumniName = (record: AlumniRecord): string => {
+    const first = String(record.first_name || '').trim();
+    const middle = String(record.middle_name || '').trim();
+    const last = String(record.last_name || '').trim();
+    const suffix = String(record.suffix || '').trim();
+
+    if (!first && !middle && !last && !suffix) {
+      return record.name;
+    }
+
+    if (nameFormat === 'last_suffix_first_middle') {
+      const lastWithSuffix = [last, suffix].filter(Boolean).join(' ');
+      const firstWithMiddle = [first, middle].filter(Boolean).join(' ');
+      return [lastWithSuffix, firstWithMiddle].filter(Boolean).join(', ');
+    }
+
+    return [first, middle, last, suffix].filter(Boolean).join(' ');
+  };
 
   // ─── Auth guard ───────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -942,6 +966,15 @@ export default function AdminUsers() {
               ))}
             </SelectContent>
           </Select>
+          <Select value={nameFormat} onValueChange={(value) => setNameFormat(value as 'first_middle_last_suffix' | 'last_suffix_first_middle')}>
+            <SelectTrigger className="w-[330px]">
+              <SelectValue placeholder="Name format" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="first_middle_last_suffix">First Name, Middle Name, Last Name, Suffix</SelectItem>
+              <SelectItem value="last_suffix_first_middle">Last Name, Suffix, First Name, Middle Name</SelectItem>
+            </SelectContent>
+          </Select>
         </div>
 
         {(collegeFilter !== 'all' || programFilter !== 'all' || batchFilter !== 'all' || statusQuickFilter !== 'all') && (
@@ -1046,7 +1079,7 @@ export default function AdminUsers() {
                 pagedRecords.map(a => (
                   <TableRow key={a.id} className="transition-colors hover:bg-muted/50 dark:hover:bg-white/10">
                     <TableCell className="font-mono text-sm">{a.student_id}</TableCell>
-                    <TableCell className="font-medium">{a.name}</TableCell>
+                    <TableCell className="font-medium">{formatAlumniName(a)}</TableCell>
                     <TableCell className="text-sm">{a.college}</TableCell>
                     <TableCell className="text-sm">{a.program}</TableCell>
                     <TableCell>{a.batch}</TableCell>
@@ -1110,7 +1143,7 @@ export default function AdminUsers() {
               <TabsContent value="profile" className="space-y-1 mt-4">
                 {([
                   ['Student ID', selectedAlumni.student_id],
-                  ['Name', selectedAlumni.name],
+                  ['Name', formatAlumniName(selectedAlumni)],
                   ['College', selectedAlumni.college],
                   ['Program', selectedAlumni.program],
                   ['Batch', selectedAlumni.batch],

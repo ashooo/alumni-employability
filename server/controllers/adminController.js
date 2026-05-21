@@ -682,7 +682,9 @@ const buildAlumniWhere = (query = {}) => {
         { student_id: { contains: searchValue } },
         { user: { username: { contains: searchValue } } },
         { user: { first_name: { contains: searchValue } } },
+        { user: { middle_name: { contains: searchValue } } },
         { user: { last_name: { contains: searchValue } } },
+        { user: { suffix: { contains: searchValue } } },
         { user: { email: { contains: searchValue } } }
       ]
     });
@@ -757,6 +759,10 @@ const buildAlumniWhere = (query = {}) => {
 const mapAlumniRecord = (profile) => ({
   id: profile.id,
   student_id: profile.student_id,
+  first_name: profile.user?.first_name || '',
+  middle_name: profile.user?.middle_name || '',
+  last_name: profile.user?.last_name || '',
+  suffix: profile.user?.suffix || '',
   name: buildFullName(
     profile.user?.first_name,
     profile.user?.middle_name,
@@ -1679,7 +1685,12 @@ const getAlumniRecords = async (req, res) => {
         },
         survey_submissions: {
           where: {
-            status: 'COMPLETED'
+            status: 'COMPLETED',
+            template: {
+              template_key: {
+                not: 'historical_import'
+              }
+            }
           },
           select: {
             id: true
@@ -1985,7 +1996,12 @@ const getAnalytics = async (req, res) => {
         survey_submissions: {
           some: {
             status: 'COMPLETED',
-            ...analyticsSubmissionFilter
+            ...analyticsSubmissionFilter,
+            template: {
+              template_key: {
+                not: 'historical_import'
+              }
+            }
           }
         }
       })

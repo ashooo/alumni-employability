@@ -1798,12 +1798,35 @@ const getColleges = async (req, res) => {
   try {
     const refactorPrisma = requireRefactorPrisma();
     const colleges = await refactorPrisma.college.findMany({
+      include: {
+        programs: {
+          include: {
+            _count: {
+              select: {
+                alumni_profiles: true
+              }
+            }
+          }
+        }
+      },
       orderBy: {
         name: 'asc'
       }
     });
 
-    return res.json(colleges);
+    return res.json(
+      colleges.map((college) => ({
+        id: college.id,
+        name: college.name,
+        code: college.code || null,
+        description: college.description || null,
+        program_count: college.programs.length,
+        alumni_count: college.programs.reduce(
+          (sum, program) => sum + (program._count?.alumni_profiles || 0),
+          0
+        )
+      }))
+    );
   } catch (error) {
     console.error('Get colleges error:', error);
     return res

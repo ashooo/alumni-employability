@@ -16,11 +16,21 @@ interface GlobalFilterBarProps {
   filters: FilterState;
   onFiltersChange: (filters: FilterState) => void;
   showEmployment?: boolean;
+  programOptions?: string[];
+  batchYearOptions?: Array<string | number>;
+  employmentOptions?: string[];
 }
 
 const defaultFilters: FilterState = { program: '', batchYear: '', employmentStatus: '', search: '' };
 
-export function GlobalFilterBar({ filters, onFiltersChange, showEmployment = true }: GlobalFilterBarProps) {
+export function GlobalFilterBar({
+  filters,
+  onFiltersChange,
+  showEmployment = true,
+  programOptions = programs,
+  batchYearOptions = batchYears,
+  employmentOptions = employmentStatuses
+}: GlobalFilterBarProps) {
   const [expanded, setExpanded] = useState(false);
   const hasFilters = filters.program || filters.batchYear || filters.employmentStatus || filters.search;
 
@@ -52,14 +62,14 @@ export function GlobalFilterBar({ filters, onFiltersChange, showEmployment = tru
             <SelectTrigger className="w-[200px]"><SelectValue placeholder="All Programs" /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All Programs</SelectItem>
-              {programs.map(p => <SelectItem key={p} value={p}>{p}</SelectItem>)}
+              {programOptions.map((p) => <SelectItem key={p} value={p}>{p}</SelectItem>)}
             </SelectContent>
           </Select>
           <Select value={filters.batchYear} onValueChange={v => onFiltersChange({ ...filters, batchYear: v })}>
             <SelectTrigger className="w-[150px]"><SelectValue placeholder="All Years" /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All Years</SelectItem>
-              {batchYears.map(y => <SelectItem key={y} value={String(y)}>{y}</SelectItem>)}
+              {batchYearOptions.map((y) => <SelectItem key={String(y)} value={String(y)}>{y}</SelectItem>)}
             </SelectContent>
           </Select>
           {showEmployment && (
@@ -67,7 +77,7 @@ export function GlobalFilterBar({ filters, onFiltersChange, showEmployment = tru
               <SelectTrigger className="w-[180px]"><SelectValue placeholder="All Statuses" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All Statuses</SelectItem>
-                {employmentStatuses.map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}
+                {employmentOptions.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}
               </SelectContent>
             </Select>
           )}

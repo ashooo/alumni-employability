@@ -22,7 +22,10 @@ export default function ActivationPage() {
   const [loading, setLoading] = useState(false);
   const [studentId, setStudentId] = useState('');
   const [firstName, setFirstName] = useState('');
+  const [middleName, setMiddleName] = useState('');
   const [lastName, setLastName] = useState('');
+  const [suffix, setSuffix] = useState('');
+  const [yearGraduated, setYearGraduated] = useState('');
   const [verifyStatus, setVerifyStatus] = useState<'idle' | 'found' | 'not_found' | 'already'>('idle');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -56,7 +59,10 @@ export default function ActivationPage() {
         body: JSON.stringify({
           studentId,
           firstName,
-          lastName
+          middleName,
+          lastName,
+          suffix,
+          yearGraduated
         }),
       });
 
@@ -67,7 +73,12 @@ export default function ActivationPage() {
         // Auto-fill the name from the record if needed
         if (data.record) {
           setFirstName(data.record.firstName);
+          setMiddleName(data.record.middleName || '');
           setLastName(data.record.lastName);
+          setSuffix(data.record.suffix || '');
+          setYearGraduated(
+            data.record.yearGraduated ? String(data.record.yearGraduated) : yearGraduated
+          );
           setPreferredEmailDomain(data.record.preferredEmailDomain === 'plpasig.edu.ph' ? 'plpasig.edu.ph' : 'gmail.com');
         }
         toast({
@@ -356,6 +367,16 @@ export default function ActivationPage() {
               />
             </div>
             <div>
+              <Label htmlFor="middleName">Middle Name</Label>
+              <Input
+                id="middleName"
+                placeholder="Santos"
+                value={middleName}
+                onChange={e => setMiddleName(e.target.value)}
+                className="mt-1.5"
+              />
+            </div>
+            <div>
               <Label htmlFor="firstName">Last Name</Label>
               <Input
                 id="lastName"
@@ -365,11 +386,33 @@ export default function ActivationPage() {
                 className="mt-1.5"
               />
             </div>
+            <div>
+              <Label htmlFor="suffix">Suffix</Label>
+              <Input
+                id="suffix"
+                placeholder="Jr."
+                value={suffix}
+                onChange={e => setSuffix(e.target.value)}
+                className="mt-1.5"
+              />
+            </div>
+            <div>
+              <Label htmlFor="yearGraduated">Year Graduated</Label>
+              <Input
+                id="yearGraduated"
+                placeholder="e.g. 2023"
+                inputMode="numeric"
+                maxLength={4}
+                value={yearGraduated}
+                onChange={e => setYearGraduated(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                className="mt-1.5"
+              />
+            </div>
             <div className="flex gap-3 pt-2">
               <Button variant="outline" onClick={() => navigate('/login')}>Cancel</Button>
               <Button
                 className="flex-1"
-                disabled={!studentId || !firstName || !lastName}
+                disabled={!studentId || !firstName || !lastName || yearGraduated.length !== 4}
                 onClick={() => {
                   setStep(1);
                   handleVerify();

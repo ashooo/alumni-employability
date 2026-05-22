@@ -372,13 +372,19 @@ const login = async (req, res) => {
 
 const checkStudentRecord = async (req, res) => {
   try {
-    const { studentId, firstName, lastName } = req.body;
+    const { studentId, firstName, middleName, lastName, suffix, yearGraduated } = req.body;
     const normalizedStudentId = String(studentId || '').trim();
+    const normalizedYearGraduated = Number.parseInt(String(yearGraduated || '').trim(), 10);
 
     // Validate inputs
-    if (!normalizedStudentId || !firstName || !lastName) {
+    if (
+      !normalizedStudentId ||
+      !firstName ||
+      !lastName ||
+      !Number.isFinite(normalizedYearGraduated)
+    ) {
       return res.status(400).json({ 
-        error: 'Student ID and First Name, and Last Name are required' 
+        error: 'Student ID, First Name, Last Name, and Year Graduated are required' 
       });
     }
 
@@ -386,7 +392,15 @@ const checkStudentRecord = async (req, res) => {
     const user = await refactorPrisma.user.findUnique({
       where: { username: normalizedStudentId },
       include: {
-        alumni_profile: true
+        alumni_profile: {
+          include: {
+            academic_snapshots: {
+              select: {
+                year_graduated: true
+              }
+            }
+          }
+        }
       }
     });
 
@@ -407,9 +421,21 @@ const checkStudentRecord = async (req, res) => {
 
     const namesMatch =
       normalizeName(user.first_name) === normalizeName(firstName) &&
+      normalizeName(user.middle_name || '') === normalizeName(middleName || '') &&
       normalizeName(user.last_name) === normalizeName(lastName);
+    const suffixMatch =
+      normalizeName(user.suffix || '') === normalizeName(suffix || '');
+    const graduationYears = new Set(
+      [
+        user.alumni_profile?.batch_year,
+        ...(user.alumni_profile?.academic_snapshots || []).map(
+          (snapshot) => snapshot.year_graduated
+        )
+      ].filter((year) => Number.isFinite(year))
+    );
+    const graduationYearMatch = graduationYears.has(normalizedYearGraduated);
 
-    if (!namesMatch) {
+    if (!namesMatch || !suffixMatch || !graduationYearMatch) {
       return res.json({ 
         status: 'not_found',
         message: 'No alumni record found with this Student ID.'
@@ -429,6 +455,7 @@ const checkStudentRecord = async (req, res) => {
         lastName: user.last_name,
         middleName: user.middle_name,
         suffix: user.suffix,
+        yearGraduated: normalizedYearGraduated,
         fullName: joinFullName(user.first_name, user.middle_name, user.last_name, user.suffix),
         hasSchoolEmail,
         preferredEmailDomain

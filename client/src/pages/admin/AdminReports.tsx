@@ -225,6 +225,8 @@ export default function AdminReports() {
   const [reportType, setReportType] = useState('');
   const [showPreview, setShowPreview] = useState(false);
   const [reportData, setReportData] = useState<any[]>([]);
+  const [programOptions, setProgramOptions] = useState<string[]>([]);
+  const [batchYearOptions, setBatchYearOptions] = useState<Array<string | number>>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [header, setHeader] = useState(defaultHeader);
@@ -251,6 +253,46 @@ export default function AdminReports() {
     loadLogos();
   }, []);
 
+  useEffect(() => {
+    const loadFilterOptions = async () => {
+      try {
+        const token = localStorage.getItem('token') || sessionStorage.getItem('token');
+        if (!token) return;
+
+        const [programsRes, batchYearsRes] = await Promise.all([
+          fetch(`${API_URL}/admin/programs`, {
+            headers: { Authorization: `Bearer ${token}` },
+          }),
+          fetch(`${API_URL}/admin/batch-years`, {
+            headers: { Authorization: `Bearer ${token}` },
+          }),
+        ]);
+
+        if (programsRes.ok) {
+          const programsRaw = await programsRes.json();
+          const programs = Array.isArray(programsRaw)
+            ? programsRaw
+                .map((entry) => String(entry?.name || '').trim())
+                .filter(Boolean)
+                .sort((a, b) => a.localeCompare(b))
+            : [];
+          setProgramOptions(programs);
+        }
+
+        if (batchYearsRes.ok) {
+          const yearsRaw = await batchYearsRes.json();
+          const years = Array.isArray(yearsRaw) ? yearsRaw : [];
+          setBatchYearOptions(years);
+        }
+      } catch {
+        setProgramOptions([]);
+        setBatchYearOptions([]);
+      }
+    };
+
+    loadFilterOptions();
+  }, []);
+
   // ── Fetch report data ───────────────────────────────────────────────────────
   const handleGenerate = async () => {
     if (!reportType) return;
@@ -259,10 +301,15 @@ export default function AdminReports() {
     try {
       const params = new URLSearchParams();
       params.append('type', reportType);
-      if (filters.program !== 'all') params.append('program', filters.program);
-      if (filters.batchYear !== 'all') params.append('batchYear', filters.batchYear);
-      if (filters.employmentStatus !== 'all') params.append('employmentStatus', filters.employmentStatus);
-      if (filters.search) params.append('search', filters.search);
+      const hasFilterValue = (value: string) => {
+        const normalized = String(value || '').trim();
+        return normalized.length > 0 && normalized !== 'all';
+      };
+
+      if (hasFilterValue(filters.program)) params.append('program', filters.program.trim());
+      if (hasFilterValue(filters.batchYear)) params.append('batchYear', filters.batchYear.trim());
+      if (hasFilterValue(filters.employmentStatus)) params.append('employmentStatus', filters.employmentStatus.trim());
+      if (String(filters.search || '').trim()) params.append('search', filters.search.trim());
 
       const token = localStorage.getItem('token') || sessionStorage.getItem('token');
       const res = await fetch(`${API_URL}/admin/reports?${params.toString()}`, {
@@ -706,7 +753,12 @@ export default function AdminReports() {
         </div>
       </div>
 
-      <GlobalFilterBar filters={filters} onFiltersChange={setFilters} />
+      <GlobalFilterBar
+        filters={filters}
+        onFiltersChange={setFilters}
+        programOptions={programOptions.length > 0 ? programOptions : undefined}
+        batchYearOptions={batchYearOptions.length > 0 ? batchYearOptions : undefined}
+      />
 
       {showPreview && reportData.length > 0 && (
         <div className="glass-card p-6 animate-fade-in">

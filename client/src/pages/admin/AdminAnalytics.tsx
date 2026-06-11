@@ -353,7 +353,7 @@ export default function AdminAnalytics() {
               </div>
               {distributionView === 'programs' ? (
                 <>
-                  <p className="text-xs text-muted-foreground mb-4">Compares the total number of registered alumni against the number predicted as employable for each academic program.</p>
+                  <p className="text-xs text-muted-foreground mb-4">Compares the total number of registered alumni against the number as employable for each academic program.</p>
                   {programData.length > 0 ? (
                     <ResponsiveContainer width="100%" height={300}>
                       <BarChart data={programData}>

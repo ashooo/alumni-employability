@@ -13,6 +13,7 @@ const notificationRoutes = require('./routes/notificationRoutes');
 const superAdminRoutes = require('./routes/superAdminRoutes');
 const predictionRoutes = require('./routes/predictionRoutes');
 const { initializeArimaOnStartup } = require('./controllers/predictionController');
+const { startEmployabilityRetrainScheduler } = require('./services/employabilityRetrainService');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -46,7 +47,6 @@ app.options('*', cors());
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
-app.use('/uploads', express.static(path.join(__dirname, '../public/uploads')));
 
 // Routes
 app.use('/api/auth', authRoutes);
@@ -75,4 +75,5 @@ app.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);
   console.log(`Allowed CORS origins: ${allowedOrigins.join(', ')}`);
   initializeArimaOnStartup();
+  startEmployabilityRetrainScheduler();
 });

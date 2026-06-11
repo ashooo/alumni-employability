@@ -9,7 +9,6 @@ import { useToast } from '@/hooks/use-toast';
 import { useNavigate } from 'react-router-dom';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
 
@@ -42,6 +41,12 @@ interface CollegeData {
   alumni_count: number;
 }
 
+interface ProgramOption {
+  id: number;
+  name: string;
+  code?: string | null;
+}
+
 export default function AdminAnalytics() {
   const [filters, setFilters] = useState<FilterState>(defaultFilters);
   const [loading, setLoading] = useState(true);
@@ -56,10 +61,12 @@ export default function AdminAnalytics() {
   });
   const [programData, setProgramData] = useState<ProgramData[]>([]);
   const [collegeData, setCollegeData] = useState<CollegeData[]>([]);
+  const [programOptions, setProgramOptions] = useState<string[]>([]);
+  const [batchYearOptions, setBatchYearOptions] = useState<string[]>([]);
   const [trendData, setTrendData] = useState<TrendData[]>([]);
   const [predictionData, setPredictionData] = useState<any[]>([]);
   const [predictionMetrics, setPredictionMetrics] = useState<any>(null);
-
+  const [distributionView, setDistributionView] = useState<'programs' | 'colleges'>('programs');
   const getToken = () => localStorage.getItem('token') || sessionStorage.getItem('token');
 
   useEffect(() => {
@@ -79,18 +86,23 @@ export default function AdminAnalytics() {
         if (filters.employmentStatus && filters.employmentStatus !== 'all') params.append('employmentStatus', filters.employmentStatus);
         if (filters.program && filters.program !== 'all') params.append('program', filters.program);
         if (filters.batchYear && filters.batchYear !== 'all') params.append('batchYear', filters.batchYear);
-
-        const [response, predResponse, collegeResponse] = await Promise.all([
+        const [response, predResponse, collegeResponse, programsResponse, batchYearsResponse] = await Promise.all([
           fetch(`${API_URL}/admin/analytics?${params.toString()}`, {
             headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' }
           }),
-          fetch(`${API_URL}/admin/predictions/arima`, {
+          fetch(`${API_URL}/admin/predictions/arima?${params.toString()}`, {
             headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' }
           }).catch(err => {
             console.error('Prediction fetch error:', err);
             return { ok: false, status: 500, json: async () => ({}) };
           }),
           fetch(`${API_URL}/admin/colleges`, {
+            headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' }
+          }),
+          fetch(`${API_URL}/admin/programs`, {
+            headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' }
+          }),
+          fetch(`${API_URL}/admin/batch-years`, {
             headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' }
           })
         ]);
@@ -120,6 +132,25 @@ export default function AdminAnalytics() {
           setCollegeData(Array.isArray(colleges) ? colleges : []);
         } else {
           setCollegeData([]);
+        }
+
+        if (programsResponse.ok) {
+          const programsPayload: ProgramOption[] = await programsResponse.json();
+          const names = Array.isArray(programsPayload)
+            ? programsPayload
+                .map((program) => String(program.name || '').trim())
+                .filter(Boolean)
+                .sort((a, b) => a.localeCompare(b))
+            : [];
+          setProgramOptions(names);
+        }
+
+        if (batchYearsResponse.ok) {
+          const batchYearsPayload = await batchYearsResponse.json();
+          const years = Array.isArray(batchYearsPayload)
+            ? batchYearsPayload.map((year) => String(year)).filter(Boolean)
+            : [];
+          setBatchYearOptions(years);
         }
 
         if (predResponse.ok) {
@@ -155,6 +186,9 @@ export default function AdminAnalytics() {
           const chartData = Array.from(chartDataMap.values()).sort((a, b) => a.year - b.year);
           setPredictionData(chartData);
           setPredictionMetrics(predData.insights);
+        } else {
+          setPredictionData([]);
+          setPredictionMetrics(null);
         }
 
       } catch (error) {
@@ -217,6 +251,31 @@ export default function AdminAnalytics() {
     );
   };
 
+  const programComparisonData = [...programData]
+    .map((row) => ({
+      program: row.program,
+      employabilityRate: row.count > 0 ? Number(((row.employed / row.count) * 100).toFixed(1)) : 0,
+      totalAlumni: row.count,
+      employedAlumni: row.employed
+    }))
+    .sort((a, b) => b.employabilityRate - a.employabilityRate)
+    .slice(0, 10);
+
+  const collegeComparisonData = [...collegeData]
+    .map((college) => ({
+      college: college.code || college.name,
+      alumniCount: Number(college.alumni_count || 0),
+      programCount: Number(college.program_count || 0)
+    }))
+    .sort((a, b) => b.alumniCount - a.alumniCount);
+
+  const topProgram = programComparisonData[0] || null;
+  const lowestProgram = programComparisonData.length > 0
+    ? programComparisonData[programComparisonData.length - 1]
+    : null;
+  const largestCollege = collegeComparisonData[0] || null;
+  const mostProgramsCollege = [...collegeComparisonData].sort((a, b) => b.programCount - a.programCount)[0] || null;
+
   return (
     <div className="space-y-6">
       <div>
@@ -224,7 +283,12 @@ export default function AdminAnalytics() {
         <p className="text-muted-foreground text-sm">Overview of alumni employability metrics</p>
       </div>
 
-      <GlobalFilterBar filters={filters} onFiltersChange={setFilters} />
+      <GlobalFilterBar
+        filters={filters}
+        onFiltersChange={setFilters}
+        programOptions={programOptions}
+        batchYearOptions={batchYearOptions}
+      />
 
       {loading ? (
         <LoadingScreen fullScreen={false} message="Compiling analytics data..." />
@@ -260,67 +324,36 @@ export default function AdminAnalytics() {
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }} className="glass-card p-6">
-              <Tabs defaultValue="programs" className="w-full">
-
-
-                <TabsContent value="programs" className="space-y-0">
-                  <div className="flex items-center justify-between mb-1">
-                    <h3 className="font-display font-semibold">Total Alumni per Program</h3>
-                    <Dialog>
-                      <DialogTrigger asChild>
-                        <Button variant="outline" size="sm" className="bg-primary/20 text-primary hover:bg-primary/30 border-none">Details</Button>
-                      </DialogTrigger>
-                      <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
-                        <DialogHeader>
-                          <DialogTitle>Program Distribution Details</DialogTitle>
-                        </DialogHeader>
-                        <div className="mt-4 space-y-6">
-                          {programData.length > 0 ? (
-                            <ResponsiveContainer width="100%" height={360}>
-                              <BarChart data={programData}>
-                                <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-                                <XAxis dataKey="program" tick={{ fontSize: 12 }} />
-                                <YAxis tick={{ fontSize: 12 }} />
-                                <Tooltip contentStyle={{ borderRadius: '0.75rem', border: '1px solid hsl(var(--border))', background: 'hsl(var(--card))' }} />
-                                <Legend />
-                                <Bar dataKey="count" fill="hsl(var(--primary))" radius={[6, 6, 0, 0]} name="Total Alumni" />
-                                <Bar dataKey="employed" fill="hsl(var(--chart-3))" radius={[6, 6, 0, 0]} name="Employable Alumni" />
-                              </BarChart>
-                            </ResponsiveContainer>
-                          ) : (
-                            <div className="h-[320px] flex items-center justify-center text-muted-foreground border rounded-lg border-dashed">
-                              No program data available
-                            </div>
-                          )}
-
-                          <div className="space-y-6">
-                            <div>
-                              <h4 className="font-semibold text-lg mb-3 pb-2 border-b">Legend Explanation</h4>
-                              <ul className="space-y-3 text-sm text-muted-foreground list-none">
-                                <li className="flex gap-2">
-                                  <span className="mt-1 flex-shrink-0 w-2 h-2 rounded-full bg-primary"></span>
-                                  <span><strong className="text-foreground">Total Alumni:</strong> All alumni records under a program for the selected filters.</span>
-                                </li>
-                                <li className="flex gap-2">
-                                  <span className="mt-1 flex-shrink-0 w-2 h-2 rounded-full bg-chart-3"></span>
-                                  <span><strong className="text-foreground">Employable Alumni:</strong> Alumni in the same program whose latest employability model result is positive.</span>
-                                </li>
-                              </ul>
-                            </div>
-
-                            <div>
-                              <h4 className="font-semibold text-lg mb-3 pb-2 border-b">How To Read This</h4>
-                              <p className="text-sm text-muted-foreground">
-                                Larger gaps between total and employable bars indicate programs where more graduates still need readiness improvement before reaching positive employability outcomes.
-                              </p>
-                            </div>
-                          </div>
-                        </div>
-                      </DialogContent>
-                    </Dialog>
-                  </div>
-                  <p className="text-xs text-muted-foreground mb-4">Compares the total number of registered alumni (green) against the number predicted as employable (teal) for each academic program.</p>
+            <motion.div
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.2 }}
+              className="glass-card p-6"
+            >
+              <div className="flex items-center justify-between mb-1">
+                <h3 className="font-display font-semibold">
+                  {distributionView === 'programs' ? 'Total Alumni per Program' : 'Total Alumni per College'}
+                </h3>
+                <div className="flex gap-2">
+                  <Button
+                    variant={distributionView === 'programs' ? 'default' : 'outline'}
+                    size="sm"
+                    onClick={() => setDistributionView('programs')}
+                  >
+                    Programs
+                  </Button>
+                  <Button
+                    variant={distributionView === 'colleges' ? 'default' : 'outline'}
+                    size="sm"
+                    onClick={() => setDistributionView('colleges')}
+                  >
+                    Colleges
+                  </Button>
+                </div>
+              </div>
+              {distributionView === 'programs' ? (
+                <>
+                  <p className="text-xs text-muted-foreground mb-4">Compares the total number of registered alumni against the number as employable for each academic program.</p>
                   {programData.length > 0 ? (
                     <ResponsiveContainer width="100%" height={300}>
                       <BarChart data={programData}>
@@ -337,46 +370,30 @@ export default function AdminAnalytics() {
                       No program data available
                     </div>
                   )}
-                </TabsContent>
-
-                <TabsContent value="colleges" className="space-y-3">
-                  <div className="mb-1">
-                    <h3 className="font-display font-semibold">All Colleges</h3>
-                    <p className="text-xs text-muted-foreground">College-level summary across programs and alumni records.</p>
-                  </div>
+                </>
+              ) : (
+                <>
+                  <p className="text-xs text-muted-foreground mb-4">Shows alumni totals per college for the current filters.</p>
                   {collegeData.length > 0 ? (
-                    <div className="max-h-[300px] overflow-auto rounded-lg border">
-                      <table className="w-full text-sm">
-                        <thead className="sticky top-0 bg-background">
-                          <tr className="border-b">
-                            <th className="text-left p-3 font-semibold">College</th>
-                            <th className="text-left p-3 font-semibold">Code</th>
-                            <th className="text-right p-3 font-semibold">Programs</th>
-                            <th className="text-right p-3 font-semibold">Alumni</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {collegeData.map((college) => (
-                            <tr key={college.id} className="border-b last:border-0">
-                              <td className="p-3">{college.name}</td>
-                              <td className="p-3">{college.code || '-'}</td>
-                              <td className="p-3 text-right">{Number(college.program_count || 0).toLocaleString()}</td>
-                              <td className="p-3 text-right">{Number(college.alumni_count || 0).toLocaleString()}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
+                    <ResponsiveContainer width="100%" height={300}>
+                      <BarChart data={collegeData}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
+                        <XAxis dataKey="code" tick={{ fontSize: 12 }} />
+                        <YAxis tick={{ fontSize: 12 }} />
+                        <Tooltip contentStyle={{ borderRadius: '0.75rem', border: '1px solid hsl(var(--border))', background: 'hsl(var(--card))' }} />
+                        <Bar dataKey="alumni_count" fill="hsl(var(--primary))" radius={[6, 6, 0, 0]} name="Total Alumni" />
+                      </BarChart>
+                    </ResponsiveContainer>
                   ) : (
                     <div className="h-[300px] flex items-center justify-center text-muted-foreground border rounded-lg border-dashed">
                       No college data available
                     </div>
                   )}
-                </TabsContent>
-              </Tabs>
+                </>
+              )}
             </motion.div>
 
-            <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }} className="glass-card p-6">
+            <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.25 }} className="glass-card p-6">
               <div className="flex items-center justify-between mb-1">
                 <h3 className="font-display font-semibold">Yearly Employment Trend</h3>
                 <Dialog>
@@ -495,6 +512,116 @@ export default function AdminAnalytics() {
               )}
             </motion.div>
           </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <motion.div
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.3 }}
+              className="glass-card p-6"
+            >
+              <div className="mb-1">
+                <h3 className="font-display font-semibold">Program Comparison Trend</h3>
+                <p className="text-xs text-muted-foreground">
+                  Ranks programs by employability rate based on the current filters.
+                </p>
+              </div>
+              {programComparisonData.length > 0 ? (
+                <ResponsiveContainer width="100%" height={300}>
+                  <BarChart data={programComparisonData}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
+                    <XAxis dataKey="program" tick={{ fontSize: 12 }} />
+                    <YAxis tick={{ fontSize: 12 }} unit="%" />
+                    <Tooltip
+                      contentStyle={{
+                        borderRadius: '0.75rem',
+                        border: '1px solid hsl(var(--border))',
+                        background: 'hsl(var(--card))'
+                      }}
+                      formatter={(value: number, name: string) => {
+                        if (name === 'Employability Rate') return [`${value}%`, name];
+                        return [value, name];
+                      }}
+                    />
+                    <Bar dataKey="employabilityRate" fill="hsl(var(--primary))" radius={[6, 6, 0, 0]} name="Employability Rate" />
+                  </BarChart>
+                </ResponsiveContainer>
+              ) : (
+                <div className="h-[300px] flex items-center justify-center text-muted-foreground border rounded-lg border-dashed">
+                  No program comparison data available
+                </div>
+              )}
+            </motion.div>
+
+            <motion.div
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.35 }}
+              className="glass-card p-6"
+            >
+              <div className="mb-1">
+                <h3 className="font-display font-semibold">College Comparison Trend</h3>
+                <p className="text-xs text-muted-foreground">
+                  Compares college alumni volume against number of active programs.
+                </p>
+              </div>
+              {collegeComparisonData.length > 0 ? (
+                <ResponsiveContainer width="100%" height={300}>
+                  <ComposedChart data={collegeComparisonData}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
+                    <XAxis dataKey="college" tick={{ fontSize: 12 }} />
+                    <YAxis yAxisId="left" tick={{ fontSize: 12 }} />
+                    <YAxis yAxisId="right" orientation="right" tick={{ fontSize: 12 }} />
+                    <Tooltip
+                      contentStyle={{
+                        borderRadius: '0.75rem',
+                        border: '1px solid hsl(var(--border))',
+                        background: 'hsl(var(--card))'
+                      }}
+                    />
+                    <Legend />
+                    <Bar yAxisId="left" dataKey="alumniCount" fill="hsl(var(--primary))" radius={[6, 6, 0, 0]} name="Alumni Count" />
+                    <Line yAxisId="right" type="monotone" dataKey="programCount" stroke="hsl(var(--chart-3))" strokeWidth={3} dot={{ r: 4 }} name="Program Count" />
+                  </ComposedChart>
+                </ResponsiveContainer>
+              ) : (
+                <div className="h-[300px] flex items-center justify-center text-muted-foreground border rounded-lg border-dashed">
+                  No college comparison data available
+                </div>
+              )}
+            </motion.div>
+          </div>
+
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.4 }}
+            className="glass-card p-6"
+          >
+            <h3 className="font-display font-semibold mb-2">Analysis Summary</h3>
+            <div className="space-y-2 text-sm text-muted-foreground">
+              <p>
+                {topProgram
+                  ? `Top-performing program: ${topProgram.program} at ${topProgram.employabilityRate}% employability rate (${topProgram.employedAlumni}/${topProgram.totalAlumni}).`
+                  : 'No program-level employability insights are available for the current filters.'}
+              </p>
+              <p>
+                {lowestProgram
+                  ? `Lowest current program rate in view: ${lowestProgram.program} at ${lowestProgram.employabilityRate}%.`
+                  : 'No lower-bound program trend could be computed for this view.'}
+              </p>
+              <p>
+                {largestCollege
+                  ? `Largest college footprint: ${largestCollege.college} with ${largestCollege.alumniCount.toLocaleString()} alumni.`
+                  : 'No college-level volume insight is available for this filter set.'}
+              </p>
+              <p>
+                {mostProgramsCollege
+                  ? `Most diversified college by program count: ${mostProgramsCollege.college} (${mostProgramsCollege.programCount} programs).`
+                  : 'No program-diversity comparison is available for colleges in this view.'}
+              </p>
+            </div>
+          </motion.div>
         </>
       )}
     </div>

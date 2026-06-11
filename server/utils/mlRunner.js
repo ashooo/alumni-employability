@@ -38,7 +38,11 @@ function resolveScriptPath(relativeScriptPath) {
   return path.resolve(ML_ROOT, relativeScriptPath);
 }
 
-function runMlScript({ scriptPath, input, timeoutMs = 60000 }) {
+function runMlScript({ scriptPath, input, timeoutMs }) {
+  const envTimeout = Number(process.env.ML_SCRIPT_TIMEOUT_MS || 120000);
+  const effectiveTimeoutMs =
+    Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : envTimeout;
+
   return new Promise((resolve, reject) => {
     const pythonExecutable = resolvePythonExecutable();
     const absoluteScriptPath = resolveScriptPath(scriptPath);
@@ -51,7 +55,7 @@ function runMlScript({ scriptPath, input, timeoutMs = 60000 }) {
     const timeout = setTimeout(() => {
       timedOut = true;
       processRef.kill();
-    }, timeoutMs);
+    }, effectiveTimeoutMs);
 
     processRef.on('error', (error) => {
       clearTimeout(timeout);

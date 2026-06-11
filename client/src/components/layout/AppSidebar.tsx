@@ -16,13 +16,11 @@ const adminNav = [
   { title: 'Reports', url: '/app/admin/reports', icon: FileText },
 ];
 
-const superAdminNav = [
+const superAdminExclusiveNav = [
   { title: 'Audit Logs', url: '/app/superadmin/audit-logs/system', icon: ScrollText },
   { title: 'Security Logs', url: '/app/superadmin/audit-logs/security', icon: Shield },
   { title: 'Admin Management', url: '/app/superadmin/admins', icon: ShieldCheck },
   { title: 'System Settings', url: '/app/superadmin/settings', icon: Settings },
-  // Super admin can still access regular admin tools
-  ...adminNav,
 ];
 
 const alumniNav = [
@@ -47,7 +45,7 @@ export function AppSidebar() {
   const [logoUrl, setLogoUrl] = useState(DEFAULT_LOGO_URL);
   const isActive = (path: string) => location.pathname === path;
 
-  const roleNav = user?.role === 'superadmin' ? superAdminNav : user?.role === 'admin' ? adminNav : alumniNav;
+  const roleNav = user?.role === 'admin' ? adminNav : alumniNav;
   const roleLabel = user?.role === 'superadmin' ? 'Super Administration' : user?.role === 'admin' ? 'Administration' : 'My Portal';
 
   useEffect(() => {
@@ -71,28 +69,76 @@ export function AppSidebar() {
         </NavLink>
       </SidebarHeader>
 
-      <SidebarContent>
-        <SidebarGroup>
-          <SidebarGroupLabel>{collapsed ? '' : roleLabel}</SidebarGroupLabel>
-          <SidebarGroupContent>
-            <SidebarMenu>
-              {roleNav.map(item => (
-                <SidebarMenuItem key={item.title}>
-                  <SidebarMenuButton
-                    asChild
-                    isActive={isActive(item.url)}
-                    className="group-data-[collapsible=icon]:justify-center"
-                  >
-                    <NavLink to={item.url} end activeClassName="nav-link-active">
-                      <item.icon className="h-4 w-4" />
-                      {!collapsed && <span>{item.title}</span>}
-                    </NavLink>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              ))}
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
+      <SidebarContent className={user?.role === 'superadmin' ? 'superadmin-sidebar-scroll' : undefined}>
+        {user?.role === 'superadmin' ? (
+          <>
+            <SidebarGroup>
+              <SidebarGroupLabel>{collapsed ? '' : 'Superadmin Tools'}</SidebarGroupLabel>
+              <SidebarGroupContent>
+                <SidebarMenu>
+                  {superAdminExclusiveNav.map(item => (
+                    <SidebarMenuItem key={item.title}>
+                      <SidebarMenuButton
+                        asChild
+                        isActive={isActive(item.url)}
+                        className="group-data-[collapsible=icon]:justify-center"
+                      >
+                        <NavLink to={item.url} end activeClassName="nav-link-active">
+                          <item.icon className="h-4 w-4" />
+                          {!collapsed && <span>{item.title}</span>}
+                        </NavLink>
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>
+                  ))}
+                </SidebarMenu>
+              </SidebarGroupContent>
+            </SidebarGroup>
+
+            <SidebarGroup>
+              <SidebarGroupLabel>{collapsed ? '' : 'Administration'}</SidebarGroupLabel>
+              <SidebarGroupContent>
+                <SidebarMenu>
+                  {adminNav.map(item => (
+                    <SidebarMenuItem key={item.title}>
+                      <SidebarMenuButton
+                        asChild
+                        isActive={isActive(item.url)}
+                        className="group-data-[collapsible=icon]:justify-center"
+                      >
+                        <NavLink to={item.url} end activeClassName="nav-link-active">
+                          <item.icon className="h-4 w-4" />
+                          {!collapsed && <span>{item.title}</span>}
+                        </NavLink>
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>
+                  ))}
+                </SidebarMenu>
+              </SidebarGroupContent>
+            </SidebarGroup>
+          </>
+        ) : (
+          <SidebarGroup>
+            <SidebarGroupLabel>{collapsed ? '' : roleLabel}</SidebarGroupLabel>
+            <SidebarGroupContent>
+              <SidebarMenu>
+                {roleNav.map(item => (
+                  <SidebarMenuItem key={item.title}>
+                    <SidebarMenuButton
+                      asChild
+                      isActive={isActive(item.url)}
+                      className="group-data-[collapsible=icon]:justify-center"
+                    >
+                      <NavLink to={item.url} end activeClassName="nav-link-active">
+                        <item.icon className="h-4 w-4" />
+                        {!collapsed && <span>{item.title}</span>}
+                      </NavLink>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                ))}
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+        )}
 
         <SidebarGroup>
           <SidebarGroupLabel>{collapsed ? '' : 'General'}</SidebarGroupLabel>

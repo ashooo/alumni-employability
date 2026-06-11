@@ -731,35 +731,6 @@ export default function AdminPrograms() {
         </Card>
       </div>
 
-      {/* Filters */}
-      <div className="glass-card p-4">
-        <div className="flex gap-3 flex-wrap">
-          <div className="relative flex-1 min-w-[200px]">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-            <Input 
-              placeholder="Search programs..." 
-              value={search} 
-              onChange={e => setSearch(e.target.value)} 
-              className="pl-9" 
-            />
-          </div>
-          
-          <Select value={collegeFilter} onValueChange={setCollegeFilter}>
-            <SelectTrigger className="w-[250px]">
-              <SelectValue placeholder="All Colleges" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All Colleges</SelectItem>
-              {colleges.map(c => (
-                <SelectItem key={c.id} value={String(c.id)}>
-                  {c.name} ({c.code})
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-      </div>
-
       {/* Colleges Table */}
       <div className="glass-card overflow-hidden border-2 border-primary/15">
         <div className="p-4 border-b bg-primary/5">

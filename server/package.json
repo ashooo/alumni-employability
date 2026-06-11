@@ -16,7 +16,6 @@
     "seed:competencies": "node prisma/seed.js"
   },
   "dependencies": {
-    "alumni-employability": "file:..",
     "bcrypt": "^6.0.0",
     "cors": "^2.8.5",
     "date-fns": "^4.1.0",

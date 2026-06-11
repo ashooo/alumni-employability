@@ -750,7 +750,7 @@ const uploadLogo = async (req, res) => {
       return res.status(400).json({ error: 'No image file uploaded' });
     }
 
-    const uploadsDir = path.resolve(__dirname, '../../public/uploads/logos');
+    const uploadsDir = path.resolve(__dirname, '../uploads/logos');
     fs.mkdirSync(uploadsDir, { recursive: true });
 
     const extension = path.extname(req.file.originalname || '').toLowerCase() || '.png';

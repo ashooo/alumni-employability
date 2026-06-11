@@ -336,8 +336,24 @@ const submitEmployabilitySurvey = async (req, res) => {
       }
 
       if (mlResult.code !== 0) {
-        console.error('ML Prediction Process Error:', mlResult.stderr);
-        return res.status(500).json({ error: 'ML Prediction service failed' });
+        const stderr = String(mlResult.stderr || '').trim();
+        const stdout = String(mlResult.stdout || '').trim();
+        const isTimeout =
+          mlResult.code === 124 ||
+          stderr.toLowerCase().includes('timed out') ||
+          stdout.toLowerCase().includes('timed out');
+
+        console.error('ML Prediction Process Error:', {
+          code: mlResult.code,
+          stderr,
+          stdout
+        });
+
+        return res.status(isTimeout ? 504 : 500).json({
+          error: isTimeout ? 'ML prediction timed out' : 'ML Prediction service failed',
+          details: stderr || stdout || null,
+          code: mlResult.code
+        });
       }
 
       try {

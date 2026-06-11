@@ -40,6 +40,103 @@ const isEmployedOutcome = (status) => {
   return ['EMPLOYED', 'SELF_EMPLOYED', 'FREELANCER'].includes(String(status || '').toUpperCase());
 };
 
+const normalizeString = (value) => String(value || '').trim();
+const parseOptionalInt = (value) => {
+  if (value === undefined || value === null || value === '') return null;
+  const parsed = Number.parseInt(String(value), 10);
+  return Number.isFinite(parsed) ? parsed : null;
+};
+
+const mapEmploymentStatusFilter = (status) => {
+  const normalized = String(status || '').trim().toLowerCase();
+  switch (normalized) {
+    case 'employed':
+      return 'EMPLOYED';
+    case 'unemployed':
+      return 'UNEMPLOYED';
+    case 'self-employed':
+    case 'self employed':
+    case 'self_employed':
+      return 'SELF_EMPLOYED';
+    case 'freelancer':
+      return 'FREELANCER';
+    case 'further studies':
+    case 'further studying':
+      return 'FURTHER_STUDYING';
+    case 'other':
+      return 'OTHER';
+    default:
+      return null;
+  }
+};
+
+const buildOutcomeWhereFromQuery = (query = {}) => {
+  const alumniClauses = [];
+  const searchValue = normalizeString(query.search);
+
+  if (searchValue) {
+    alumniClauses.push({
+      OR: [
+        { student_id: { contains: searchValue } },
+        { user: { username: { contains: searchValue } } },
+        { user: { first_name: { contains: searchValue } } },
+        { user: { last_name: { contains: searchValue } } },
+        { user: { email: { contains: searchValue } } }
+      ]
+    });
+  }
+
+  const programValues = String(query.program || '')
+    .split(',')
+    .map((entry) => normalizeString(entry))
+    .filter((entry) => entry && entry !== 'all');
+  if (programValues.length > 0) {
+    const programOrClauses = [];
+    for (const programValue of programValues) {
+      if (/^\d+$/.test(programValue)) {
+        programOrClauses.push({ current_program_id: Number.parseInt(programValue, 10) });
+      } else {
+        programOrClauses.push({ current_program: { name: programValue } });
+        programOrClauses.push({ current_program: { code: programValue } });
+      }
+    }
+    if (programOrClauses.length > 0) {
+      alumniClauses.push({ OR: programOrClauses });
+    }
+  }
+
+  const selectedBatchRaw =
+    query.batch && query.batch !== 'all'
+      ? query.batch
+      : query.batchYear && query.batchYear !== 'all'
+        ? query.batchYear
+        : null;
+  const selectedBatch = parseOptionalInt(selectedBatchRaw);
+  if (selectedBatch !== null) {
+    alumniClauses.push({ batch_year: selectedBatch });
+  }
+
+  const alumniWhere = alumniClauses.length > 0 ? { AND: alumniClauses } : {};
+  const outcomeWhere = {
+    alumni_profile: {
+      ...(alumniWhere.AND ? alumniWhere : {}),
+      batch_year: {
+        lte: new Date().getFullYear()
+      }
+    }
+  };
+
+  const employmentStatus = normalizeString(query.employmentStatus);
+  if (employmentStatus && employmentStatus !== 'all') {
+    const mapped = mapEmploymentStatusFilter(employmentStatus);
+    if (mapped) {
+      outcomeWhere.employment_status = mapped;
+    }
+  }
+
+  return outcomeWhere;
+};
+
 const loadHistoricalEmploymentRates = async () => {
   const refactorPrisma = requireRefactorPrisma();
   const outcomes = await refactorPrisma.employmentOutcome.findMany({
@@ -85,6 +182,141 @@ const loadHistoricalEmploymentRates = async () => {
       year: String(row.year),
       value: row.total > 0 ? Number(((row.employed / row.total) * 100).toFixed(2)) : 0
     }));
+};
+
+const loadHistoricalEmploymentRatesWithFilters = async (query = {}) => {
+  const refactorPrisma = requireRefactorPrisma();
+  const outcomes = await refactorPrisma.employmentOutcome.findMany({
+    where: buildOutcomeWhereFromQuery(query),
+    include: {
+      alumni_profile: true
+    },
+    orderBy: {
+      alumni_profile: {
+        batch_year: 'asc'
+      }
+    }
+  });
+
+  if (outcomes.length === 0) {
+    return [];
+  }
+
+  const grouped = new Map();
+  for (const outcome of outcomes) {
+    const year = outcome.alumni_profile.batch_year;
+    if (!grouped.has(year)) {
+      grouped.set(year, { year, employed: 0, total: 0 });
+    }
+    const bucket = grouped.get(year);
+    bucket.total += 1;
+    if (isEmployedOutcome(outcome.employment_status)) {
+      bucket.employed += 1;
+    }
+  }
+
+  return Array.from(grouped.values())
+    .sort((left, right) => left.year - right.year)
+    .map((row) => ({
+      year: String(row.year),
+      value: row.total > 0 ? Number(((row.employed / row.total) * 100).toFixed(2)) : 0
+    }));
+};
+
+const buildFilteredForecastResponse = (historicalData) => {
+  if (!Array.isArray(historicalData) || historicalData.length === 0) {
+    return {
+      historical: [],
+      forecast: [],
+      metrics: { mae: 0, rmse: 0 },
+      insights: null,
+      metadata: {
+        trainedAt: null,
+        bestOrder: null,
+        isTraining: false,
+        lastStartedAt: null,
+        lastCompletedAt: null,
+        lastError: null,
+        filtered: true,
+        modelType: 'linear_trend_proxy'
+      }
+    };
+  }
+
+  const points = historicalData.map((item) => ({
+    x: Number(item.year),
+    y: Number(item.value)
+  })).filter((item) => Number.isFinite(item.x) && Number.isFinite(item.y));
+
+  if (points.length < 2) {
+    const lastYear = points[0]?.x || new Date().getFullYear();
+    const lastValue = points[0]?.y || 0;
+    const forecast = Array.from({ length: 3 }).map((_, idx) => ({
+      year: String(lastYear + idx + 1),
+      value: Number(lastValue.toFixed(2)),
+      lower: Number(Math.max(0, lastValue - 5).toFixed(2)),
+      upper: Number(Math.min(100, lastValue + 5).toFixed(2))
+    }));
+    return {
+      historical: historicalData.map((item) => ({ year: String(item.year), value: Number(item.value), predicted: null })),
+      forecast,
+      metrics: { mae: 0, rmse: 0 },
+      insights: null,
+      metadata: {
+        trainedAt: null,
+        bestOrder: null,
+        isTraining: false,
+        lastStartedAt: null,
+        lastCompletedAt: null,
+        lastError: null,
+        filtered: true,
+        modelType: 'linear_trend_proxy'
+      }
+    };
+  }
+
+  const n = points.length;
+  const sumX = points.reduce((acc, p) => acc + p.x, 0);
+  const sumY = points.reduce((acc, p) => acc + p.y, 0);
+  const sumXY = points.reduce((acc, p) => acc + p.x * p.y, 0);
+  const sumX2 = points.reduce((acc, p) => acc + p.x * p.x, 0);
+  const denom = (n * sumX2) - (sumX * sumX);
+  const slope = denom === 0 ? 0 : ((n * sumXY) - (sumX * sumY)) / denom;
+  const intercept = (sumY - (slope * sumX)) / n;
+  const lastYear = Math.max(...points.map((p) => p.x));
+
+  const residuals = points.map((p) => p.y - (intercept + slope * p.x));
+  const variance = residuals.reduce((acc, r) => acc + (r * r), 0) / Math.max(1, n - 2);
+  const stdDev = Math.sqrt(Math.max(variance, 0));
+
+  const forecast = Array.from({ length: 3 }).map((_, idx) => {
+    const year = lastYear + idx + 1;
+    const predicted = Math.max(0, Math.min(100, intercept + (slope * year)));
+    const band = Math.max(3, 1.96 * stdDev);
+    return {
+      year: String(year),
+      value: Number(predicted.toFixed(2)),
+      lower: Number(Math.max(0, predicted - band).toFixed(2)),
+      upper: Number(Math.min(100, predicted + band).toFixed(2))
+    };
+  });
+
+  return {
+    historical: historicalData.map((item) => ({ year: String(item.year), value: Number(item.value), predicted: null })),
+    forecast,
+    metrics: { mae: 0, rmse: Number(stdDev.toFixed(2)) },
+    insights: null,
+    metadata: {
+      trainedAt: null,
+      bestOrder: null,
+      isTraining: false,
+      lastStartedAt: null,
+      lastCompletedAt: null,
+      lastError: null,
+      filtered: true,
+      modelType: 'linear_trend_proxy'
+    }
+  };
 };
 
 const loadArimaTrainingReport = () => {
@@ -219,6 +451,19 @@ const initializeArimaOnStartup = async () => {
 
 const getArimaPrediction = async (req, res) => {
   try {
+    const hasFilters = Boolean(
+      normalizeString(req.query?.search) ||
+      (normalizeString(req.query?.employmentStatus) && normalizeString(req.query?.employmentStatus) !== 'all') ||
+      (normalizeString(req.query?.program) && normalizeString(req.query?.program) !== 'all') ||
+      (normalizeString(req.query?.batchYear) && normalizeString(req.query?.batchYear) !== 'all') ||
+      (normalizeString(req.query?.batch) && normalizeString(req.query?.batch) !== 'all')
+    );
+
+    if (hasFilters) {
+      const filteredHistorical = await loadHistoricalEmploymentRatesWithFilters(req.query || {});
+      return res.json(buildFilteredForecastResponse(filteredHistorical));
+    }
+
     if (!fs.existsSync(ARIMA_DASHBOARD_DATA_PATH)) {
       return res.status(404).json({
         error: 'No available prediction data yet. Please click Predict on ARIMA tab in Prediction Models.',
